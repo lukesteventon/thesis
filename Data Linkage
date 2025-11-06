@@ -1,0 +1,1427 @@
+---
+title: "Chapter 3 - Data Linkage"
+author: "Luke Steventon"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+
+```{r setup, include=FALSE}
+library(tidyverse)
+library(kableExtra)
+library(broom)
+library(ggplot2)
+library(skimr)
+library(survminer)
+library(survival)
+library(rbin)
+library(readr)
+library(here)
+knitr::opts_chunk$set(echo = TRUE)
+here()
+setwd("K:\\QNAP\\BRCT\\SACT project\\LSanalysis\\Rstudio")
+```
+
+Read datasets:
+```{r}
+#SACT dataset files. These are split into old and new files requiring concatenation.
+SACTTUMOURNEW_2019<-read_csv(
+  "ODR1920_080 SACTTUMOURNEW_2019Data.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+
+SACTTUMOUROLD_2019<-read_csv(
+  "ODR1920_080 SACTTUMOUROLD_2019Data.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+
+SACTREGIMENNEW_2019<-read_csv(
+  "ODR1920_080 SACTREGIMENNEW_2019Data.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+
+ SACTREGIMENOLD_2019<-read_csv(
+  "ODR1920_080 SACTREGIMENOLD_2019Data.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+
+ SACTDRUGNEW_2019<-read_csv(
+  "ODR1920_080 SACTDRUGNEW_2019Data.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+                            
+ SACTDRUGOLD_2019<-read_csv(
+  "ODR1920_080 SACTDRUGOLD_2019Data.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+
+ SACTCYCLENEW_2019<-read_csv(
+  "ODR1920_080 SACTCYCLENEW_2019Data.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+
+SACTCYCLEOLD_2019<-read_csv(
+  "ODR1920_080 SACTCYCLEOLD_2019Data.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+#NCRAS registry datasets
+  patient_table<-read_csv(
+  "ODR1920_080_AV_Patient_2019Data.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+  
+  tumour_table<-read_csv(
+  "ODR1920_080_AV_Tumour_2019Data_v2.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+  
+treatment_table<-read_csv(
+  "ODR1920_080_AV_Treatment_2019Data.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+
+ deprivation_table<-read_csv(
+  "ODR1920_080_AV_IMD_2019Data.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+```
+
+1 - Link NCRAS patient to NCRAS tumour by PSEUDO_PAT. This is the  common identifier between the two datasets. As both datasets are collated by NCRAS, PSEUDO_PAT is a common ID that links patients information correctly.
+The dataset will become larger because 613999 patients have multiple tumour IDS. 
+```{r}
+patient_tumour<-patient_table %>% 
+  merge(tumour_table, by = "PSEUDO_PAT")
+
+#This operation links the demographic data from PATIENT_TABLE to tumour information from TUMOUR_TABLE. The length of the dataset produced is 839629 rows, which matches the TUMOUR_TABLE size. 
+```
+
+i) First proof of correct data linkage between patient table (PHE) and tumour table. Firstly confirm each PSEUDO_PAT ID is unique.
+The NCRAS patient table has 839,629 unique patients. When using "distinct PSEUDO_PAT", the number of rows does not change. This confirms each PSEUDO_PAT ID is unique in the NCRAS patient table. 
+```{r}
+patient_table %>% 
+  count(PSEUDO_PAT) #n=839,629
+tumour_table %>% 
+  count(PSEUDO_PAT)#n=839,629
+#Linked patient and tumour table
+
+patient_tumour %>% 
+  count(PSEUDO_PAT)#n=839,629
+```
+
+ii) The tumour table contains patient details relevant to each tumour that is recorded in NCRAS. One patient can have multiple tumours, for which diagnostic and treatment information is different. Firstly, confirm the number of IDS in the tumour table. This table can be linked to patient_table by PSEUDO_PAT.
+There are 795,719 rows in total. When using "distinct PSEUDO_PAT" the number of PSEUDO_PAT IDs is 839.629, indicating this many unique patients in the dataset.
+"Distinct PSEUDO_TUMOURID" shows that 795,664 PSEUDO_TUMOURIDS are unique. 
+```{r}
+#839,629 unique PSEUDO_PAT IDs in the tumour table
+tumour_table %>% 
+  distinct(PSEUDO_PAT,.keep_all = T) %>% 
+  count(PSEUDO_PAT) #839,629 unique PSEUDO_PAT IDS
+
+#1,122,073 unique PSEUDO_TUMOURIDS
+tumour_table %>% 
+  distinct(PSEUDO_TUMOURID,.keep_all = T) %>% 
+  count(PSEUDO_TUMOURID) 
+
+#217,550 patients have multiple tumour IDS
+tumour_table %>% 
+  distinct(PSEUDO_TUMOURID,.keep_all = T) %>% 
+  count(PSEUDO_PAT) %>% 
+  filter(n>1)
+
+patient_tumour %>% 
+  count(PSEUDO_PAT) #n=839,629 patients
+
+patient_tumour %>%
+  filter(str_detect(SITE_ICD10_O2,"C56|C57|C48")) %>% 
+  count(PSEUDO_PAT) #n=33,737 patients with an ICD-10 code describing ovarian (C56), fallopian tube (C48) or primary peritoneal cancer (C48 - some of these may be of non-gynae origin)
+```
+
+After creating the patient_tumour linked table, deprivation scores need to be added.
+The IMD_2019 dataset contains information on deprivation score, based on patient's location in England. This is a proxy measure based on socioeconomic and income level in the patient's postcode - however postcode/area information is not available due to identification issues. 
+
+```{r}
+deprivation_table %>% 
+  count(PSEUDO_PAT) #n=839,629 patients in total in the deprivation table
+
+deprivation_table %>% 
+  count(PSEUDO_TUMOURID) #n=1,022,522 unique tumour IDS
+
+deprivation_table %>% 
+  distinct(PSEUDO_TUMOURID,.keep_all = T) %>% 
+  count(PSEUDO_PAT) %>% 
+  filter(n>1) #n=191,487 patients have more than one tumour ID in the deprivation table
+```
+
+Deprivation data can  be joined to the NCRD registry by PSEUDO_PAT and PSEUDO_TUMOURID
+```{r}
+#There is a mismatch between the TUMOURIDs, therefore data cleaning required to get all IMD values on one line for each patient before linkage.
+patient_tumour %>% 
+  arrange(PSEUDO_PAT) %>% 
+  select(PSEUDO_PAT,PSEUDO_TUMOURID)
+deprivation_table %>% 
+    arrange(PSEUDO_PAT) %>%
+  select(PSEUDO_PAT,PSEUDO_TUMOURID)
+
+deprivation_table %>%
+  skimr::skim()
+   #value #n missing # complete rate #
+#	IMD2004	1055116	     0.05967259
+#	IMD2007	1073885	     0.04294551	
+#	IMD2010	1059217	     0.05601775	
+#	IMD2015	862044	     0.23173982	
+#	IMD2015_1	445039	  0.60337786
+
+
+#Then fill the values with the most recent, using 2015 as the reference. 2015 sits in the middle of hte SACT dataset period (2012-2020) and is therefore a valid measure where data may be missing.
+deprivation_table<-deprivation_table %>%  
+    mutate(IMD2015_1=ifelse(is.na(IMD2015_1),IMD2015,IMD2015_1)) %>%
+    mutate(IMD2015_1=ifelse(is.na(IMD2015_1),IMD2010,IMD2015_1)) %>% 
+    mutate(IMD2015_1=ifelse(is.na(IMD2015_1),IMD2007,IMD2015_1)) %>% 
+    mutate(IMD2015_1=ifelse(is.na(IMD2015_1),IMD2004,IMD2015_1)) 
+
+deprivation_table %>% 
+  select(IMD2015_1) %>% 
+  skimr::skim() #IMD_2015_1 is now 99.4% complete.
+
+#Retain one line per patient
+deprivation_table<-deprivation_table %>% 
+  distinct(PSEUDO_PAT,.keep_all=T) 
+
+deprivation_table %>% 
+  count(PSEUDO_PAT) #n=839,629
+
+#Merge deprivation data to main table
+patient_tumour_deprivation<-deprivation_table %>% 
+  select(-PSEUDO_TUMOURID) %>% 
+  merge(patient_tumour, by = "PSEUDO_PAT")
+
+patient_tumour_deprivation %>% 
+  count(PSEUDO_PAT) #n=839.629 all patients retained
+```
+
+Definition of the NCRD cohort:
+
+Exclusion: filter for patients with an ovarian cancer diagnosis only
+```{r}
+patient_tumour %>% 
+  count(PSEUDO_PAT) #n=839.629
+
+#Isolate any patients with an ovarian cancer diagnosis by using ICD10 diagnostic codes.
+ovarian<-patient_tumour %>% 
+  group_by(PSEUDO_PAT) %>% 
+  mutate(diagnosis=ifelse(str_detect(SITE_ICD10_O2,"C56|C57|C48"),1,NA)) %>% 
+  fill(diagnosis,.direction="updown") %>% 
+  filter(diagnosis==1) %>% 
+  select(-diagnosis) %>% 
+  ungroup()
+
+ovarian %>% 
+  count(PSEUDO_PAT) #n=33,737 with ICD-10 code for gynae cancer as above
+```
+
+Remove patients under 18 years of age - paeds population is not of interest:
+```{r}
+ovarian %>% 
+  count(PSEUDO_PAT)#n=33737
+
+ovarian<-ovarian %>% 
+  mutate(AGE=as.numeric(AGE)) %>% 
+  filter(AGE>17) 
+
+ovarian %>% 
+  count(PSEUDO_PAT) #n=33,606
+```
+
+
+Exclusion: filter male patients with PP cancer of non-gynae origin.
+```{r}
+ovarian %>%
+  count(PSEUDO_PAT)  #n=33,606
+
+ovarian<-ovarian %>%
+  filter(SEX=="2")
+
+ovarian %>%
+  count(PSEUDO_PAT)  #n=33,222
+```
+
+Check the NCRAS table created matches the original tables:
+```{r}
+#patient_table %>% filter(PSEUDO_PAT==170) #DOB 5/1960, FEMALE, WHITE BRITISH
+#tumour_table %>% filter(PSEUDO_PAT==170) #AGE 47 IN 2007 SO D.O.B. MATCHES., C341
+#ovarian %>% filter(PSEUDO_PAT==170) 
+
+#consistent throughout
+```
+
+
+The next step is to create tables of SACT treatment. This exists separately to NCRAS data. The number of patients in each record is described below.
+```{r}
+#SACTTUMOURNEW_2019 %>% 
+#  count(PSEUDO_PAT) #n=449,310
+#
+#SACTTUMOUROLD_2019%>% 
+# count(PSEUDO_PAT) #n=599,651
+#
+#SACTDRUGNEW_2019 %>% 
+#  count(PSEUDO_PAT) #n=445210
+#
+#SACTDRUGOLD_2019%>% 
+# count(PSEUDO_MERGED_PATIENT_ID) #n=525797
+#
+#SACTREGIMENNEW_2019 %>% 
+#  count(PSEUDO_PAT) #n=449310
+#
+#SACTREGIMENOLD_2019%>% 
+# count(PSEUDO_MERGED_PATIENT_ID) #n=599,965
+#
+#SACTCYCLENEW_2019 %>% 
+#  count(PSEUDO_PAT) #n=449307
+#
+#SACTCYCLEOLD_2019%>% 
+# count(PSEUDO_MERGED_PATIENT_ID) #n=599,949
+```
+
+Check that IDs are consistent between OLD and NEW SACT datasets.
+```{r}
+#two examples of consistent tumourID 
+#SACTTUMOURNEW_2019%>% filter(PSEUDO_ENCORE_TUMOUR_ID==485489127) 
+#SACTTUMOUROLD_2019%>% filter(PSEUDO_TUMOURID==485489127) 
+#
+#SACTTUMOURNEW_2019%>% filter(PSEUDO_PAT==120738) 
+#SACTTUMOUROLD_2019%>% filter(PSEUDO_PAT==120738) 
+#
+#SACTTUMOURNEW_2019%>% filter(PSEUDO_ENCORE_TUMOUR_ID==485489127) 
+#SACTDRUGNEW_2019%>% filter(PSEUDO_ENCORE_TUMOUR_ID==485489127) 
+```
+
+
+3 Link the NEWSACT data together before linking to NCRAS:
+Linkage is complicated by different identifiers in the old and new data. This is described in the thesis by a diagram which shows how these identifiers are linked.
+```{r}
+#The SACT table is generated separately to the NCRD cohort, and is then concatenation into one table before linkage.
+#Due to data allocation it is necessary to cut the data only for the ovarian patients:
+filter<-ovarian %>% 
+  distinct(PSEUDO_PAT)#This operation creates a list of ovarian patients only so they can be isolated in the SACT data
+
+#Firstly join all SACT_NEW data by right joining
+sact_new<-SACTTUMOURNEW_2019 %>% 
+  merge(filter, by = "PSEUDO_PAT") %>%  # helps operation to run
+  right_join(SACTREGIMENNEW_2019, by = c("PSEUDO_PAT", "PSEUDO_ENCORE_TUMOUR_ID", "PSEUDO_SACT_TUMOUR_ID"))%>% #regimen is the top level of the SACT data
+  merge(filter, by = "PSEUDO_PAT") 
+
+sact_new %>% 
+  count(PSEUDO_PAT) ##n=16943
+
+sact_new2<-sact_new%>% 
+   merge(filter, by = "PSEUDO_PAT") %>%  # helps operation to run
+  right_join(SACTCYCLENEW_2019, by = c("PSEUDO_PAT", "PSEUDO_ENCORE_TUMOUR_ID", "PSEUDO_SACT_TUMOUR_ID","PSEUDO_MERGED_REGIMEN_ID"))%>% 
+  merge(filter, by = "PSEUDO_PAT")
+
+sact_new2 %>% 
+  count(PSEUDO_PAT) #n=16943
+
+sact_new3<-sact_new2%>% 
+  merge(filter, by = "PSEUDO_PAT") %>%  # helps operation to run
+  right_join(SACTDRUGNEW_2019, by = c("PSEUDO_PAT", "PSEUDO_ENCORE_TUMOUR_ID", "PSEUDO_SACT_TUMOUR_ID","PSEUDO_MERGED_REGIMEN_ID")) %>% 
+  merge(filter, by = "PSEUDO_PAT")  #Retain only SACT records for patients with ovarian cancer
+
+sact_new3 %>% 
+  count(PSEUDO_PAT) #n=16883 ovarian patients 
+
+```
+
+
+```{r}
+#Then repeat the method for the OLD data using the relevant identifiers
+sact_old<-SACTTUMOUROLD_2019 %>%  
+  merge(filter, by = "PSEUDO_PAT") %>% 
+  right_join(SACTREGIMENOLD_2019, by = c("PSEUDO_MERGED_PATIENT_ID", "PSEUDO_MERGED_TUMOUR_ID")) %>% 
+  merge(filter, by = "PSEUDO_PAT")
+
+sact_old %>% 
+  count(PSEUDO_PAT) #n=26,222
+
+sact_old2<-sact_old%>% 
+  merge(filter, by = "PSEUDO_PAT") %>% 
+  right_join(SACTCYCLEOLD_2019, by = c("PSEUDO_MERGED_PATIENT_ID", "PSEUDO_MERGED_TUMOUR_ID","PSEUDO_MERGED_REGIMEN_ID")) %>% 
+  merge(filter, by = "PSEUDO_PAT")
+
+sact_old2%>% 
+  count(PSEUDO_PAT) #n=26,222
+
+sact_old3<-sact_old2%>% 
+  merge(filter, by = "PSEUDO_PAT") %>% #helps operation to run
+  right_join(SACTDRUGOLD_2019, by = c("PSEUDO_MERGED_PATIENT_ID", "PSEUDO_MERGED_TUMOUR_ID","PSEUDO_MERGED_REGIMEN_ID")) %>% 
+  merge(filter, by = "PSEUDO_PAT") #Retain only SACT records for patients with ovarian cancer
+
+sact_old3 %>% 
+  count(PSEUDO_PAT) #n=23880
+```
+
+Then concatenate the OLD and NEW SACT datasets:
+```{r}
+#Then append the old and new sact datasets by selecting the same columns
+old_sact<-sact_old3 %>% 
+  select(PSEUDO_PAT, PSEUDO_TUMOURID, PRIMARY_DIAGNOSIS, ORGANISATION_CODE_OF_PROVIDER, STAGE_AT_START,ANALYSIS_GROUP,BENCHMARK_GROUP, HEIGHT_AT_START_OF_REGIMEN, WEIGHT_AT_START_OF_REGIMEN,START_DATE_OF_REGIMEN,CLINICAL_TRIAL,START_DATE_OF_CYCLE, WEIGHT_AT_START_OF_CYCLE,PERF_STAT_START_OF_CYCLE_CLEAN,DRUG_GROUP,, ADMINISTRATION_DATE,ADMINISTRATION_ROUTE,ACTUAL_DOSE_PER_ADMINISTRATION) %>% 
+  rename(PS=PERF_STAT_START_OF_CYCLE_CLEAN)
+
+new_sact<-sact_new3 %>% 
+  rename(PSEUDO_TUMOURID=PSEUDO_ENCORE_TUMOUR_ID) %>% 
+  select(PSEUDO_PAT, PSEUDO_TUMOURID, PRIMARY_DIAGNOSIS, ORGANISATION_CODE_OF_PROVIDER, STAGE_AT_START,ANALYSIS_GROUP,BENCHMARK_GROUP, HEIGHT_AT_START_OF_REGIMEN, WEIGHT_AT_START_OF_REGIMEN,START_DATE_OF_REGIMEN,CLINICAL_TRIAL,START_DATE_OF_CYCLE, WEIGHT_AT_START_OF_CYCLE,PERF_STAT_START_OF_CYCLE_ADULT,DRUG_GROUP,, ADMINISTRATION_DATE,ADMINISTRATION_ROUTE,ACTUAL_DOSE_PER_ADMINISTRATION) %>% 
+  rename(PS=PERF_STAT_START_OF_CYCLE_ADULT)
+
+all_sact<-rbind(old_sact,new_sact)
+
+all_sact%>% count(PSEUDO_PAT) #n=30,997 ovarian patients with drug level of detail
+```
+
+
+Then merge the SACT and NCRAS data by PSEUDO_PAT and PSEUDO_TUMOURID. 
+```{r}
+dataset<-ovarian %>% 
+  right_join(all_sact,by=c("PSEUDO_TUMOURID", "PSEUDO_PAT"))
+
+dataset %>% 
+  count(PSEUDO_PAT) #n=30,997
+
+dataset %>% 
+  skimr::skim()
+```
+
+Then write tables for the NCRD, SACT and linked data
+```{r}
+#ovarian %>% 
+#  write_csv("ovarian_cohort_6NOV25.csv")
+
+#all_sact %>% 
+#  write_csv("sact_data_only_6NOV25.csv")
+
+#dataset %>% 
+# write_csv("linked_dataset_6NOV25.csv")
+```
+
+Read in dataset for speed:
+```{r}
+dataset<-read_csv(
+  "linked_dataset_6NOV25.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+
+dataset %>% 
+  skimr::skim()
+```
+
+Data cleaning:
+Remove lines with missing drug administration date:
+```{r}
+dataset %>% 
+  count(PSEUDO_PAT) #n=30,997
+
+dataset<-dataset %>% 
+  filter(!is.na(ADMINISTRATION_DATE)) %>% 
+  arrange(PSEUDO_PAT, ADMINISTRATION_DATE)
+
+dataset%>% 
+  count(PSEUDO_PAT) #n=30,997 after filtering out lines with no drug administration data
+```
+
+Then need to link HES OP and APC data which also contains records of chemotherapy. This is reported as 6-7% of treatments that may not appear in the SACT dataset as per Breast Cancer Audit authored by Zhe Wang/David Dodwell.
+
+Firstly, import all HES APC and OP data and isolate the chemotherapy visits denoted by X70-74.
+```{r}
+#HESADMISSION1<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESAPC_OPER2122_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#  distinct(PSEUDO_PAT, OPERTN_01,OPDATE_01)
+#HESADMISSION2<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESAPC_OPER2021_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#  distinct(PSEUDO_PAT, OPERTN_01,OPDATE_01)
+#HESADMISSION3<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESAPC_OPER1920_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#  distinct(PSEUDO_PAT, OPERTN_01,OPDATE_01)
+#HESADMISSION4<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESAPC_OPER1819_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#  distinct(PSEUDO_PAT, OPERTN_01,OPDATE_01)
+#HESADMISSION5<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESAPC_OPER1718_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#  distinct(PSEUDO_PAT, OPERTN_01,OPDATE_01)
+#HESADMISSION6<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESAPC_OPER1617_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#  distinct(PSEUDO_PAT, OPERTN_01,OPDATE_01)
+#HESADMISSION7<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESAPC_OPER1516_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#  distinct(PSEUDO_PAT, OPERTN_01,OPDATE_01)
+#HESADMISSION8<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESAPC_OPER1415_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#  distinct(PSEUDO_PAT, OPERTN_01,OPDATE_01)
+#HESADMISSION9<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESAPC_OPER1314_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL)%>% 
+#  distinct(PSEUDO_PAT, OPERTN_01,OPDATE_01)
+#HESADMISSION10<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESAPC_OPER1213_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#  distinct(PSEUDO_PAT, OPERTN_01,OPDATE_01)
+#HESADMISSION11<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESAPC_OPER1112_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#  distinct(PSEUDO_PAT, OPERTN_01,OPDATE_01)
+#HESADMISSION12<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESAPC_OPER1011_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#  distinct(PSEUDO_PAT, OPERTN_01,OPDATE_01)
+#```
+#
+#Import HES outpatient records. These tables contain records of chemotherapy administrations.
+#```{r}
+#HESOUTPATIENT1<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESOP_OPER2122_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#  distinct(PSEUDO_PAT, OPERTN_01,PSEUDO_ATTENDKEYANON)
+#HESOUTPATIENT2<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESOP_OPER2021_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#    distinct(PSEUDO_PAT, OPERTN_01,PSEUDO_ATTENDKEYANON)
+#HESOUTPATIENT3<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESOP_OPER1920_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#    distinct(PSEUDO_PAT, OPERTN_01,PSEUDO_ATTENDKEYANON)
+#HESOUTPATIENT4<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESOP_OPER1819_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#    distinct(PSEUDO_PAT, OPERTN_01,PSEUDO_ATTENDKEYANON)
+#HESOUTPATIENT5<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESOP_OPER1718_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#    distinct(PSEUDO_PAT, OPERTN_01,PSEUDO_ATTENDKEYANON)
+#HESOUTPATIENT6<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESOP_OPER1617_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#    distinct(PSEUDO_PAT, OPERTN_01,PSEUDO_ATTENDKEYANON)
+#HESOUTPATIENT7<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESOP_OPER1516_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#    distinct(PSEUDO_PAT, OPERTN_01,PSEUDO_ATTENDKEYANON)
+#HESOUTPATIENT8<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESOP_OPER1415_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#    distinct(PSEUDO_PAT, OPERTN_01,PSEUDO_ATTENDKEYANON)
+#HESOUTPATIENT9<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESOP_OPER1314_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#    distinct(PSEUDO_PAT, OPERTN_01,PSEUDO_ATTENDKEYANON)
+#HESOUTPATIENT10<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESOP_OPER1213_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#    distinct(PSEUDO_PAT, OPERTN_01,PSEUDO_ATTENDKEYANON)
+#HESOUTPATIENT11<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESOP_OPER1112_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#    distinct(PSEUDO_PAT, OPERTN_01,PSEUDO_ATTENDKEYANON)
+#HESOUTPATIENT12<-read_csv(
+#  "K://QNAP//BRCT//SACT project//LSanalysis//Rstudio//HES data link//ODR1920_080_HESOP_OPER1011_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL) %>% 
+#    distinct(PSEUDO_PAT, OPERTN_01,PSEUDO_ATTENDKEYANON)
+#```
+#Then read HES OP as this contains exact dates. This is linked to HES OP OPER by PSEUDOKEYANON
+#```{r}
+#HESoutpatient1<-read_csv(
+#  "ODR1920_080_HESOP1921_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL)%>% 
+#  distinct(PSEUDO_PAT, APPTDATE,PSEUDO_ATTENDKEYANON)
+#HESoutpatient2<-read_csv(
+#  "ODR1920_080_HESOP2122_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL)%>% 
+#  distinct(PSEUDO_PAT, APPTDATE,PSEUDO_ATTENDKEYANON)
+#HESoutpatient3<-read_csv(
+#  "ODR1920_080_HESOP1619_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL)%>% 
+#  distinct(PSEUDO_PAT, APPTDATE,PSEUDO_ATTENDKEYANON)
+#HESoutpatient4<-read_csv(
+#  "ODR1920_080_HESOP1316_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL)%>% 
+#  distinct(PSEUDO_PAT, APPTDATE,PSEUDO_ATTENDKEYANON)
+#HESoutpatient5<-read_csv(
+#  "ODR1920_080_HESOP1013_2019Data.csv",
+#  col_names = TRUE,
+#  col_types = cols(.default = col_character()),
+#  col_select = NULL)%>% 
+#  distinct(PSEUDO_PAT, APPTDATE,PSEUDO_ATTENDKEYANON)
+#```
+#
+#Link the HES APC and HES OP tables together and isolate appointment dates only. These will be used to identify #chemotherapy treatments #that may not be recorded in the SACT dataset.
+#```{r}
+##Rename HESAPC dates to APPTDATE
+#HESADMISSION1<-HESADMISSION1 %>% 
+#  rename(APPTDATE=OPDATE_01)
+#HESADMISSION2<-HESADMISSION2 %>% 
+#  rename(APPTDATE=OPDATE_01)
+#HESADMISSION3<-HESADMISSION3 %>% 
+#  rename(APPTDATE=OPDATE_01)
+#HESADMISSION4<-HESADMISSION4 %>% 
+#  rename(APPTDATE=OPDATE_01)
+#HESADMISSION5<-HESADMISSION5 %>% 
+#  rename(APPTDATE=OPDATE_01)
+#HESADMISSION6<-HESADMISSION6 %>% 
+#  rename(APPTDATE=OPDATE_01)
+#HESADMISSION7<-HESADMISSION7 %>% 
+#  rename(APPTDATE=OPDATE_01)
+#HESADMISSION8<-HESADMISSION8 %>% 
+#  rename(APPTDATE=OPDATE_01)
+#HESADMISSION9<-HESADMISSION9 %>% 
+#  rename(APPTDATE=OPDATE_01)
+#HESADMISSION10<-HESADMISSION10 %>% 
+#  rename(APPTDATE=OPDATE_01)
+#HESADMISSION11<-HESADMISSION11 %>% 
+#  rename(APPTDATE=OPDATE_01)
+#HESADMISSION12<-HESADMISSION12 %>% 
+#  rename(APPTDATE=OPDATE_01)
+#
+#
+#
+##Create dataset for all records of HES interactions 
+#HESOP1<-rbind(HESOUTPATIENT1,HESOUTPATIENT2,HESOUTPATIENT3,HESOUTPATIENT4,HESOUTPATIENT5,HESOUTPATIENT6,HESOUTPATIEN#T7,HESOUTPATIENT8,HESOUTPATIENT9,HESOUTPATIENT10,HESOUTPATIENT11,HESOUTPATIENT12) 
+#HESOP1 %>% 
+#  count(PSEUDO_PAT) #n=835032 unique patients in HESOPER
+#HESOP1 %>% 
+#  count(PSEUDO_ATTENDKEYANON)#n=XXX unique attendances (PSEUDOKEYANON) in HESOPER
+#
+#HESOP2<-rbind(HESoutpatient1,HESoutpatient2,HESoutpatient3,HESoutpatient4,HESoutpatient5)
+#HESOP2 %>% 
+#count(PSEUDO_PAT) #n=824661 unique patients in HESOP
+#HESOP2 %>% 
+#  count(APPTDATE)#n=1,178,397 unique appointments in HESOP
+#
+##Merge the HES OP data which provides the APPTDATE
+#HESOPALL<-HESOP1 %>% 
+#  filter(str_detect(OPERTN_01,"X70|X71|X72|X73|X74")) %>% 
+#  distinct(PSEUDO_PAT,PSEUDO_ATTENDKEYANON) %>% 
+#  merge(HESOP2, by = c("PSEUDO_PAT","PSEUDO_ATTENDKEYANON"))
+#
+#HESOPALL %>% 
+#  count(PSEUDO_PAT) #n=182040 unique patients who had chemotherapy as an outpatient recorded in HES
+#HESOPALL %>% 
+#  count(PSEUDO_ATTENDKEYANON)#n=XXX unique appointments in HESOPER
+#
+#hes_APC<-rbind(HESADMISSION1,HESADMISSION2,HESADMISSION3,HESADMISSION4,HESADMISSION5,HESADMISSION6,HESADMISSION7,HEA#DMISSION8,HESADMISSION9,HESADMISSION10,HESADMISSION11,HESADMISSION12) 
+#hes_APC %>% 
+#  count(PSEUDO_PAT) #n=830847 unique patients in HESAPC
+#hes_APC %>% 
+#  count(APPTDATE)#n=XXX unique appointments in HESAPC
+#
+#hes_APC_chemo<-hes_APC %>% 
+#  filter(str_detect(OPERTN_01,"X70|X71|X72|X73|X74")) %>% 
+#  distinct(PSEUDO_PAT, APPTDATE)
+#
+#hes_APC_chemo %>% 
+#  count(PSEUDO_PAT) #n=604258 unique patients in HESAPC
+#hes_APC_chemo %>% 
+#  count(APPTDATE)#n=6849101 unique chemotherapy appointments patients in HESAPC
+#
+#HESOPALL<-HESOPALL %>% 
+#  select(PSEUDO_PAT, APPTDATE)
+#
+#HES_DATA_COMPLETE<-rbind(hes_APC_chemo,HESOPALL) 
+#
+#HES_DATA_COMPLETE %>% 
+#  write_csv("HESdata_all_chemo.csv")
+#HES_DATA_COMPLETE %>% 
+#  count(PSEUDO_PAT) #n=716400 unique patients in HESAPC
+#HES_DATA_COMPLETE %>% 
+#  arrange(PSEUDO_PAT) %>% 
+#  distinct(PSEUDO_PAT,APPTDATE)
+#
+#
+#rm(HESoutpatient1, HESoutpatient2,HESoutpatient3,HESoutpatient4,HESoutpatient5,HESOUTPATIENT1,HESOUTPATIENT2,HESOUTP#ATIENT3,HESOUTPATIENT4,HESOUTPATIENT5,HESOUTPATIENT6,HESOUTPATIENT7,HESOUTPATIENT8,HESOUTPATIENT9,HESOUTPATIENT10,HE#SOUTPATIENT11,HESOUTPATIENT12, #HESADMISSION1,HESADMISSION2,HESADMISSION3,HESADMISSION4,HESADMISSION5,HESADMISSION6,HESADMISSION7,HESADMISSION8,HESA#DMISSION9,HESADMISSION10,HESADMISSION11,HESADMISSION12)
+#   
+```
+
+Write a file for the HES data to avoid importing again. This is a record chemotherapy appointments in  HES.
+```{r}
+HES_DATA_COMPLETE <-  read_csv(
+  "HESdata_all_chemo.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+
+ovarian_HES_chemo_records<-dataset %>% 
+  distinct(PSEUDO_PAT) %>% 
+  merge(HES_DATA_COMPLETE, by = "PSEUDO_PAT")
+
+ovarian_HES_chemo_records %>%
+  count(PSEUDO_PAT) #n=29,886 patients of 30997 ovarian in NCRAS have a chemo record in HES (96.4%)
+```
+
+
+The HES records then need to be incorporated into the SACT dataset to ensure we have all treatment dates for patients:
+```{r}
+ovarian_HES_chemo_records %>% 
+  ungroup() %>% 
+  count(PSEUDO_PAT) #N=29886/30997 ovarian patients who had SACT IN HES
+
+#Confirm number of SACT treatments
+dataset %>% 
+ distinct(PSEUDO_PAT, ADMINISTRATION_DATE) %>%  #n=30,997 SACT
+  count(PSEUDO_PAT) 
+
+ovarian_HES_chemo_records 
+ #n=459,811 unique chemo appointments
+```
+
+Link SACT to HES dates:
+```{r}
+#Create tables for all dates for each patient in HES and SACT
+ovarian_HES_dates<-ovarian_HES_chemo_records %>% 
+  distinct(PSEUDO_PAT, APPTDATE) %>% 
+  rename(ADMINISTRATION_DATE=APPTDATE) %>% 
+  mutate(marker="HES") %>% 
+  mutate(ADMINISTRATION_DATE=dmy(ADMINISTRATION_DATE))
+
+ovarian_sact_record<-dataset%>% 
+  distinct(PSEUDO_PAT, ADMINISTRATION_DATE)  %>% 
+  rename(ADMINISTRATION_DATE=ADMINISTRATION_DATE) %>% 
+  mutate(marker="SACT")
+#Convert dates to same format
+ovarian_sact_record$ADMINISTRATION_DATE<-lubridate::dmy(ovarian_sact_record$ADMINISTRATION_DATE)
+
+
+#Bind datasets to get one list of all dates in SACT and HES
+alldates<-rbind(ovarian_HES_dates,ovarian_sact_record)
+
+#Pivot wider to get SACT and HES markers separated for each date
+alldates<-alldates %>% 
+  arrange(PSEUDO_PAT, ADMINISTRATION_DATE) %>% 
+  group_by(PSEUDO_PAT) %>% 
+  mutate(row=row_number()) %>% 
+  pivot_wider(names_from = marker, values_from = marker) 
+
+#Where HES and SACT have the same date, fill by date
+alldates<-alldates %>% 
+  group_by(PSEUDO_PAT, ADMINISTRATION_DATE) %>% 
+  fill(HES,.direction="updown") %>% 
+  fill(SACT,.direction="updown") %>% 
+  ungroup()
+
+alldates %>% 
+  distinct(PSEUDO_PAT, ADMINISTRATION_DATE, HES, SACT) %>% 
+  ungroup() %>% 
+  count(HES, SACT) #N=568555 records in total, 92340 records in HES only , 110494 in SACT only, 365721 in both
+```
+
+#Then link this whole list to the SACT record to add in complete dates for patients. This will create a table of dates with known drugs where available
+```{r}
+#Convert dates in ovarian dataset
+dataset$ADMINISTRATION_DATE<-lubridate::dmy(dataset$ADMINISTRATION_DATE)
+
+#Join dates from HES to SACT records
+linked<-dataset %>% 
+ right_join(alldates,by= c("PSEUDO_PAT", "ADMINISTRATION_DATE"))
+
+#Retain individual drugs and treatment dates to create a complete list of SACT given. 
+clean<-linked %>% 
+  distinct(PSEUDO_PAT, ADMINISTRATION_DATE, DRUG_GROUP,.keep_all=T) %>% #Retain one line per drug for each treatment date
+  arrange(PSEUDO_PAT,ADMINISTRATION_DATE)
+
+clean %>% 
+  select(PSEUDO_PAT, ADMINISTRATION_DATE, DRUG_GROUP, SACT, HES)
+
+#This links the complete list of chemo dates to the current data in the SACT dataset. This represents a complete list of dates with treatments where available. HES records will have a date but no drug listed as this information is not captured in HES.
+```
+
+
+Calculate BMI:
+```{r}
+clean<-clean %>% 
+  mutate(HEIGHT_AT_START_OF_REGIMEN=as.numeric(HEIGHT_AT_START_OF_REGIMEN)) %>% 
+  mutate(WEIGHT_AT_START_OF_REGIMEN=as.numeric(WEIGHT_AT_START_OF_REGIMEN)) %>% 
+  group_by(PSEUDO_PAT) %>% 
+  mutate(BMI=WEIGHT_AT_START_OF_REGIMEN/(HEIGHT_AT_START_OF_REGIMEN^2)) %>% 
+  ungroup()
+
+
+clean %>% 
+  select(BMI) %>% 
+  skimr::skim() #BMI 83% complete
+```
+
+Exclusion:
+n=30997 bfeore
+Filter out NOT CHEMO, STEROID, FLUCONAZOLE AND DEXAMETHASONE
+n=30894 patients after by this operation
+```{r}
+clean %>% 
+  count(PSEUDO_PAT) #n=30997
+
+clean %>% 
+  count(DRUG_GROUP)
+
+#Remove steroid, not chemo and other drugs of non-interest
+clean<-clean %>% 
+  filter(!str_detect(DRUG_GROUP,"NOT CHEMO|STEROID|DEXAMETHASONE|FLUCONAZOLE"))
+
+clean %>% 
+  count(PSEUDO_PAT) #n=30,894 
+
+clean %>% 
+  count(DRUG_GROUP)
+```
+Fill patient characteristic fields to complete data where HES records have been added:
+```{r}
+clean %>% 
+  skimr::skim()
+
+clean<-clean %>% 
+  group_by(PSEUDO_PAT) %>% 
+  fill(MONTH_DOB,.direction = "updown") %>% 
+  fill(YEAR_DOB,.direction = "updown") %>% 
+  fill(SEX,.direction = "updown") %>% 
+  fill(ETHNICITY,.direction = "updown") %>% 
+  fill(ETHNICITYNAME,.direction = "updown") %>% 
+  fill(VITALSTATUS,.direction = "updown") %>% 
+  fill(VITALSTATUSDATE,.direction = "updown") %>% 
+  fill(AGE,.direction = "updown") %>%
+  ungroup()
+
+clean %>% 
+  skimr::skim()
+
+clean %>% 
+  filter(is.na(AGE))
+
+
+clean %>%
+  filter(is.na(MONTH_DOB))
+  right_join(patient_tumour, by = c("PSEUDO_PAT", "PSEUDO_TUMOURID"))
+```
+
+
+Data cleaning:
+```{r}
+#Clean staging data to unify terms into common groups:
+NCRAS_table<-NCRAS_table %>%
+          mutate(STAGE_BEST_CLEAN=ifelse(STAGE_BEST=="1","1", NA)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(STAGE_BEST=="2","2", STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(STAGE_BEST=="3","3", STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(STAGE_BEST=="4","4", STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"2A|2a"),'2A', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"2B|2b"),'2B', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"2c|2C"),'2C', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"3A|3a"),'3A', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"3A|3a"),'3A', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"3B|3b"),'3B', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"3C|3c"),'3C', STAGE_BEST_CLEAN)) %>%
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"4A|4a"),'4A', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"4B|4b"),'4B', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"4C|4c"),'4C', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"4S"),'4', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"NA|X|U"),NA, STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(STAGE_BEST=="?",NA, STAGE_BEST_CLEAN)) #%>% 
+        #  mutate(STAGE_BEST_CLEAN=ifelse(is.na(STAGE_BEST),NA,STAGE_BEST_CLEAN)) 
+
+
+#Clean FIGO staging as per STAGE_BEST
+  NCRAS_table<-NCRAS_table %>%
+          mutate(FIGO__CLEAN=ifelse(FIGO_=="1","1", NA)) %>% 
+          mutate(FIGO__CLEAN=ifelse(FIGO_=="I","1", FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(str_detect(FIGO_, "IA|ia|Ia|iA|1A|1a|1a1|1a2|1A1|1A2"),'1A', FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(str_detect(FIGO_, "IB|ib|Ib|iB|1B|1b|1b1|1b2|1B1|1B2"),'1B', FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(str_detect(FIGO_, "1C|ic|Ic|iC|1C1|1Ci|1ci|1c1|1C2|1c2"),'1C', FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(FIGO_=="2","2", FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(FIGO_=="II","2", FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(str_detect(FIGO_, "IIA|iia|IIa|iiA|2A|2a|2a1|2a2|2A1|2A2"),'2A', FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(str_detect(FIGO_, "IIb|IIB|iib|iiB|2B|2b|2b1|2b2|2B1|2B2"),'2B', FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(str_detect(FIGO_, "IIC|iic|IIc|2C|2C1|2Ci|2ci|2c1|2C2|2c2"),'2C', FIGO__CLEAN)) %>%  
+          mutate(FIGO__CLEAN=ifelse(FIGO_=="3","3", FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(FIGO_=="III","3", FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(str_detect(FIGO_, "IIIA|iiia|IIIa|iiiA|3A|3a|3a1|3a2|3A1|3A2"),'3A', FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(str_detect(FIGO_, "IIIB|iiib|IIIb|iiiB|3B|3b|3b1|3b2|3B1|3B2"),'3B', FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(str_detect(FIGO_, "IIIC|iiic|iiiC|IIIc|3C|3C1|3Ci|3ci|3c1|3C2|3c2"),'1C', FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(FIGO_=="4","4", FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(FIGO_=="IV","4", FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(str_detect(FIGO_, "IVA|iva|IVa|iva|4A|4a|4a1|4a2|4A1|4A2"),'4A', FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(str_detect(FIGO_, "IVB|IVb|ivB|ivb|4B|4b|4b1|4b2|4B1|4B2"),'4B', FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(str_detect(FIGO_, "IVC|IVc|ivC|ivc|4C|4C1|4Ci|4ci|4c1|4C2|4c2"),'4C', FIGO__CLEAN)) %>% 
+          mutate(FIGO__CLEAN=ifelse(FIGO_=="?",NA, FIGO__CLEAN)) #%>% 
+
+
+#Fill STAGE_BEST and FIGO cleaned terms by PSEUDO_PAT
+NCRAS_table<-NCRAS_table %>% 
+  group_by(PSEUDO_PAT) %>% 
+  fill(FIGO__CLEAN,.direction="updown") %>% 
+  fill(STAGE_BEST_CLEAN,.direction="updown") %>% 
+  ungroup()
+
+#Replace missing values with STAGE_BEST and FIGO where value=NA
+NCRAS_table<-NCRAS_table%>%
+  mutate(STAGE_BEST_CLEAN=ifelse(is.na(STAGE_BEST_CLEAN), FIGO__CLEAN, STAGE_BEST_CLEAN))
+
+NCRAS_table<-NCRAS_table%>%
+ mutate(FIGO__CLEAN=ifelse(is.na(FIGO__CLEAN), STAGE_BEST_CLEAN, FIGO__CLEAN))
+
+#Count cleaned stage data.
+NCRAS_table %>% 
+count(STAGE_BEST_CLEAN)
+
+NCRAS_table %>% 
+    count(FIGO__CLEAN)
+```
+Add IMD (Index of multiple deprivation):
+This is 99.9% complete after using any available values.
+```{r}
+deprivation_table2 <- 
+  read_csv("deprivation_table.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+
+
+NCRAS_table<-deprivation_table2 %>% 
+  select(PSEUDO_PAT, IMD2015_1) %>% 
+  distinct(PSEUDO_PAT,.keep_all=T) %>% 
+  right_join(NCRAS_table, by = "PSEUDO_PAT")
+
+NCRAS_table %>% 
+  skimr::skim() #completeness of IMD2015_1 is 99.99% (n=2 of 63844 missing)
+
+NCRAS_table %>% 
+  count(FIGO__CLEAN)
+```
+Add PS from Cycle tables:
+```{r}
+#SACTCYCLENEW_2019<-SACTCYCLENEW_2019 %>% 
+#  mutate(START_DATE_OF_CYCLE=dmy(START_DATE_OF_CYCLE)) 
+#SACTCYCLENEW_2019<-SACTCYCLENEW_2019 %>% 
+#  rename(PSEUDO_TUMOURID=PSEUDO_ENCORE_TUMOUR_ID)
+#SACTCYCLEOLD_2019<-SACTCYCLEOLD_2019%>% 
+#  rename(PSEUDO_PAT=PSEUDO_MERGED_PATIENT_ID) %>% 
+#  rename(PSEUDO_TUMOURID=PSEUDO_ENCORE_TUMOUR_ID) %>% 
+#  rename(PS=PERF_STAT_START_OF_CYCLE_CLEAN) %>% 
+#  mutate(START_DATE_OF_CYCLE=dmy(START_DATE_OF_CYCLE)) 
+#SACTCYCLEOLD_2019<-SACTCYCLEOLD_2019 %>% 
+#  select(PSEUDO_PAT,PSEUDO_TUMOURID,PS,START_DATE_OF_CYCLE)
+#
+#cycleinfo<-rbind(SACTCYCLEOLD_2019,SACTCYCLENEW_2019)
+#
+#cycleinfo<-cycleinfo %>% 
+#  distinct(PSEUDO_PAT, PSEUDO_TUMOURID, START_DATE_OF_CYCLE,.keep_all=T)
+#
+#cycleinfo<-cycleinfo %>% 
+#  rename(ADMINISTRATION_DATE=START_DATE_OF_CYCLE)
+```
+
+Write cycle info to preserve PS scores:
+```{r}
+#cycleinfo %>% 
+#Write_csv("PSscores.csv")
+
+cycleinfo <- 
+  read_csv("PSscores.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+```
+Fill performance status by PSEUD0_PAT AND TUMOURID
+```{r}
+NCRAS_table<-cycleinfo %>% 
+  group_by(PSEUDO_PAT, PSEUDO_TUMOURID) %>% 
+  fill(PS, .direction = "updown") %>% 
+  group_by(PSEUDO_PAT) %>% 
+  fill(PS, .direction = "updown") %>% 
+  distinct(PSEUDO_PAT, PSEUDO_TUMOURID,.keep_all=T) %>% 
+  right_join(NCRAS_table, by = c("PSEUDO_PAT", "PSEUDO_TUMOURID"))
+```
+
+Recode ethnicity terms:
+```{r}
+NCRAS_table<-NCRAS_table %>% 
+  ungroup() %>% 
+mutate(ETHNICITYNAME = recode(ETHNICITYNAME,
+                                'ANY OTHER ASIAN BACKGROUND' = "Asian",
+                                'ASIAN BANGLADESHI' = "Asian",
+                                'ASIAN INDIAN' = "Asian",
+                                'ASIAN PAKISTANI' = "Asian",
+                                'ANY OTHER ASIAN BACKGROUND' = "Asian",
+                                'BLACK AFRICAN' = "Black",
+                                'BLACK CARIBBEAN' = "Black",
+                                'ANY OTHER BLACK BACKGROUND' = "Black",
+                                'MIXED WHITE AND ASIAN' = "Mixed Race",
+                                'ANY OTHER MIXED BACKGROUND' = "Mixed Race",
+                                'MIXED WHITE AND BLACK AFRICAN' = "Mixed Race",
+                                'MIXED WHITE AND BLACK CARIBBEAN' = "Mixed Race",
+                                'CHINESE' = "Asian",
+                                'WHITE' = "White",
+                                'WHITE BRITISH' = "White",
+                                'WHITE IRISH' = "White",
+                                'ANY OTHER WHITE BACKGROUND' = "White",
+                                'NOT KNOWN' = "Unknown",
+                                'NOT STATED' = "Unknown",
+                                'ANY OTHER ETHNIC GROUP' = "Other",
+                                ))
+
+NCRAS_table<-NCRAS_table %>% 
+  ungroup() %>% 
+  mutate(ETHNICITYNAME=ifelse(is.na(ETHNICITYNAME), "Unknown", ETHNICITYNAME))
+```
+
+
+
+
+
+```{r}
+#Write NCRAS table for gynae a patients only
+NCRAS_table %>% 
+  filter(str_detect(SITE_ICD10_O2,"C56|C57|C48")) %>% 
+  write_csv("NCRAS_gynae_07OCT24.csv")
+```
+
+Count of ovarian patients in SACT and NCRD
+```{r}
+old_new_sact2 %>% 
+  distinct(PSEUDO_PAT, DRUG_GROUP, ADMINISTRATION_DATE,.keep_all=T) %>% 
+  count(PSEUDO_PAT) #N=32830 ovarian patients in SACT and HES after linking an dcleaning
+
+NCRAS_table %>% 
+  filter(str_detect(SITE_ICD10_O2,"C56|C57|C48")) %>%
+  count(PSEUDO_PAT) #33328 in NCRAS
+```
+
+Read in BMI table and merge:
+```{r}
+BMI <- 
+  read_csv("BMIvalues.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+
+NCRAS_table<-BMI %>% 
+group_by(PSEUDO_PAT, PSEUDO_TUMOURID) %>% 
+  fill(BMI, .direction = "updown") %>% 
+group_by(PSEUDO_PAT) %>% 
+  fill(BMI, .direction = "updown") %>% 
+  select(BMI) %>% 
+  mutate(BMI=as.numeric(BMI)) %>% 
+  mutate(BMI=ifelse(BMI<5,NA,BMI)) %>% 
+  mutate(BMI=ifelse(BMI>100,NA,BMI)) %>% 
+  distinct(PSEUDO_PAT,.keep_all=T) %>% #Best strategy is to use closest available BMI as missingness is high on a tumourID basis
+  right_join(NCRAS_table, by ="PSEUDO_PAT")
+
+NCRAS_table %>% 
+  ungroup() %>% 
+  skimr::skim() #BMI is 70.5% complete
+```
+
+
+
+Merge NCRAS and SACT:
+```{r}
+NCRAS_table %>%
+  count(PSEUDO_PAT)#n=31078
+
+  NCRAS_table<-NCRAS_table %>% 
+  select(-ADMINISTRATION_DATE, -STAGE_BEST, -FIGO_) %>% 
+ filter(!str_detect(HISTOLOGY_CODED_DESC,"Sarcoma|SARCOMA|sarcoma|Borderline|borderline|BORDERLINE"))
+
+mergedtable<-NCRAS_table%>% 
+  merge(old_new_sact2, by = c("PSEUDO_PAT"))%>% 
+  distinct(PSEUDO_PAT, DRUG_GROUP, ADMINISTRATION_DATE,.keep_all=T) %>% 
+  arrange(PSEUDO_PAT, ADMINISTRATION_DATE)
+
+mergedtable %>% 
+  count(PSEUDO_PAT) #n=29297
+```
+
+```{r}
+mergedtable %>% 
+  count(PSEUDO_PAT) #n=29297 patients who have merged successfully (of 60,284 in NCRAS before removing sarcoma)
+```
+
+
+Link trust codes to get regional information
+```{r}
+trustcodes <- 
+  read_csv("trust_codes.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+
+mergedtable<-trustcodes %>% 
+  rename(ORGANISATION_CODE_OF_PROVIDER=Code) %>% 
+  rename(CENTRETYPE=DGH) %>% 
+  mutate(CENTRETYPE=ifelse(CENTRETYPE=="N","DGH", "ACADEMIC")) %>% 
+  rename(REGION="Commissioning region") %>% 
+  select(REGION , ORGANISATION_CODE_OF_PROVIDER, CENTRETYPE) %>% 
+  distinct(ORGANISATION_CODE_OF_PROVIDER,.keep_all=T) %>% 
+  right_join(mergedtable, by = "ORGANISATION_CODE_OF_PROVIDER")
+
+```
+
+Select columns needed and fill to maximise data coverage:
+```{r}
+mergedtable<-mergedtable %>% 
+  group_by(PSEUDO_PAT) %>% 
+  select(-WEIGHT_AT_START_OF_REGIMEN.y) %>% 
+  rename(IMD2015_1=IMD2015_1.x) %>% 
+  fill(IMD2015_1,.direction = "updown") %>% 
+  fill(BMI,.direction = "updown") %>% 
+  fill(STAGE_BEST_CLEAN,.direction = "updown") %>% 
+  fill(FIGO__CLEAN,.direction = "updown") %>% 
+  rename(HEIGHT_AT_START_OF_REGIMEN=HEIGHT_AT_START_OF_REGIMEN.x) %>% 
+    rename(WEIGHT_AT_START_OF_REGIMEN=WEIGHT_AT_START_OF_REGIMEN.x) %>% 
+
+  fill(HEIGHT_AT_START_OF_REGIMEN,.direction = "updown") %>% 
+  fill(WEIGHT_AT_START_OF_REGIMEN,.direction = "updown") %>% 
+  fill(IMD2015_1,.direction = "updown") 
+
+```
+Data cleaning of VITALSTATUS and SITEICD
+```{r}
+mergedtable<-mergedtable %>% 
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C56"),"C56", SITE_ICD10_O2)) %>% 
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C48"),"C48", SITE_ICD10_O2)) %>% 
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C51"),"C51", SITE_ICD10_O2)) %>% 
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C52"),"C52", SITE_ICD10_O2)) %>% 
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C53"),"C53", SITE_ICD10_O2)) %>% 
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C54"),"C54", SITE_ICD10_O2)) %>%
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C57"),"C57", SITE_ICD10_O2)) %>%
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C55"),"C55", SITE_ICD10_O2)) 
+
+mergedtable<-mergedtable %>%  
+  mutate(VITALSTATUS=ifelse(str_detect(VITALSTATUS,"X"),"UNK", VITALSTATUS)) %>% 
+  mutate(VITALSTATUS=ifelse(str_detect(VITALSTATUS,"D"),"D", VITALSTATUS)) %>% 
+  mutate(VITALSTATUS=ifelse(str_detect(VITALSTATUS,"A"),"A", VITALSTATUS)) 
+
+
+```
+
+Write skimr to summarise data completeness
+```{r}
+merged_table_skimr<-mergedtable %>% 
+  ungroup() %>% 
+  skimr::skim()
+
+merged_table_skimr%>% 
+  write_csv("linked_data_after_cleaning_skimr_7OCT24.csv")
+```
+
+
+Include only patients with drug information
+```{r}
+mergedtable %>% 
+  count(PSEUDO_PAT) #n=32745
+
+mergedtable<-mergedtable %>% 
+  filter(!is.na(DRUG_GROUP)) 
+
+mergedtable %>% 
+  count(PSEUDO_PAT) #n=25713
+```
+
+
+```{r}
+mergedtable<-mergedtable %>%   mutate(AGE=as.numeric(AGE))
+mergedtable<-mergedtable %>%   mutate(PS=as.numeric(PS))
+
+mergedtable$BMI2<-cut(mergedtable$BMI,, breaks=c(0,18.5,25,30,40,99))
+mergedtable$AGE2<-cut(mergedtable$AGE, breaks=c(0,50,60,70,150))
+mergedtable$PS2<-cut(mergedtable$PS, breaks=c(0,1,2, 3, 4, 5,10))
+mergedtable<-mergedtable %>% 
+  mutate(VITALSTATUS=ifelse(str_detect(VITALSTATUS,"D"),"D",VITALSTATUS)) %>% 
+  mutate(VITALSTATUS=ifelse(str_detect(VITALSTATUS,"X"),"Unknown",VITALSTATUS)) 
+
+```
+
+Descriptives of the linked dataset:
+
+```{r}
+library(gtsummary)
+SUMMARYTABLE<-mergedtable %>% 
+  ungroup() %>% 
+  distinct(PSEUDO_PAT,.keep_all=T) %>% 
+
+  select(AGE,AGE2, ETHNICITYNAME, SEX, VITALSTATUS, SITE_ICD10_O2, REGION, CENTRETYPE, BMI,BMI2, PS,PS2, IMD2015_1,VITALSTATUS,STAGE_BEST_CLEAN,HISTOLOGY_CODED_DESC) %>% 
+  tbl_summary(by=NULL) %>% 
+  add_n()
+
+SUMMARYTABLE %>% 
+  as_gt() %>% 
+  gt::gtsave("ovarian_SACT_cohort_summary_table.docx")
+```
+
+Checking of missingness - are patients not incorporated into SACT mostly early stage?
+```{r}
+mergedtable %>% 
+  filter(is.na(DRUG_GROUP)) %>% ungroup() %>%   count(STAGE_BEST_CLEAN)
+```
+Compare characteristics of the ovarian NCRAS cohort to the SACT linked cohort
+```{r}
+sact_cohort<-mergedtable %>% 
+  distinct(PSEUDO_PAT,.keep_all=T) %>% 
+  mutate(SACT="SACT - YES")
+
+ncras_cohort<-CAS_patient_tumour_link %>% 
+  filter(str_detect(SITE_ICD10_O2,"C56|C57|C48")) %>% 
+    distinct(PSEUDO_PAT,.keep_all=T) %>% 
+  mutate(SACT="SACT - NO") %>% 
+  mutate(AGE=as.numeric(AGE))
+
+
+sact_cohort<-sact_cohort %>% 
+  select(AGE,AGE2, SEX, ETHNICITYNAME, VITALSTATUSDATE, SITE_ICD10_O2, STAGE_BEST_CLEAN, IMD2015_1, SACT)
+
+ncras_cohort$AGE2<-cut(ncras_cohort$AGE, breaks=c(0,50,60,70,150))
+ 
+ncras_cohort %>% 
+  count(STAGE_BEST)
+
+ncras_cohort<-ncras_cohort %>% 
+  mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"1A|1a"),"1A", NA)) %>% 
+ mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"1B|1b"),"1B", STAGE_BEST_CLEAN)) %>% 
+mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"1C|1c"),"1C", STAGE_BEST_CLEAN)) %>% 
+
+          mutate(STAGE_BEST_CLEAN=ifelse(STAGE_BEST=="2","2", STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(STAGE_BEST=="3","3", STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(STAGE_BEST=="4","4", STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"2A|2a"),'2A', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"2B|2b"),'2B', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"2c|2C"),'2C', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"3A|3a"),'3A', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"3A|3a"),'3A', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"3B|3b"),'3B', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"3C|3c"),'3C', STAGE_BEST_CLEAN)) %>%
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"4A|4a"),'4A', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"4B|4b"),'4B', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"4C|4c"),'4C', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"4S"),'4', STAGE_BEST_CLEAN)) %>% 
+          mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"NA|X|U"),NA, STAGE_BEST_CLEAN)) %>%
+   mutate(STAGE_BEST_CLEAN=ifelse(str_detect(STAGE_BEST,"1")&is.na(STAGE_BEST_CLEAN),"1", STAGE_BEST_CLEAN)) %>% 
+
+          mutate(STAGE_BEST_CLEAN=ifelse(STAGE_BEST=="?",NA, STAGE_BEST_CLEAN))
+
+ncras_cohort %>% 
+  count(STAGE_BEST_CLEAN)
+
+ncras_cohort<-ncras_cohort%>% 
+  ungroup() %>% 
+mutate(ETHNICITYNAME = recode(ETHNICITYNAME,
+                                'ANY OTHER ASIAN BACKGROUND' = "Asian",
+                                'ASIAN BANGLADESHI' = "Asian",
+                                'ASIAN INDIAN' = "Asian",
+                                'ASIAN PAKISTANI' = "Asian",
+                                'ANY OTHER ASIAN BACKGROUND' = "Asian",
+                                'BLACK AFRICAN' = "Black",
+                                'BLACK CARIBBEAN' = "Black",
+                                'ANY OTHER BLACK BACKGROUND' = "Black",
+                                'MIXED WHITE AND ASIAN' = "Mixed Race",
+                                'ANY OTHER MIXED BACKGROUND' = "Mixed Race",
+                                'MIXED WHITE AND BLACK AFRICAN' = "Mixed Race",
+                                'MIXED WHITE AND BLACK CARIBBEAN' = "Mixed Race",
+                                'CHINESE' = "Asian",
+                                'WHITE' = "White",
+                                'WHITE BRITISH' = "White",
+                                'WHITE IRISH' = "White",
+                                'ANY OTHER WHITE BACKGROUND' = "White",
+                                'NOT KNOWN' = "Unknown",
+                                'NOT STATED' = "Unknown",
+                                'ANY OTHER ETHNIC GROUP' = "Other",
+                                ))
+
+
+ncras_cohort<-ncras_cohort%>% 
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C56"),"C56", SITE_ICD10_O2)) %>% 
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C48"),"C48", SITE_ICD10_O2)) %>% 
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C51"),"C51", SITE_ICD10_O2)) %>% 
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C52"),"C52", SITE_ICD10_O2)) %>% 
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C53"),"C53", SITE_ICD10_O2)) %>% 
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C54"),"C54", SITE_ICD10_O2)) %>%
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C57"),"C57", SITE_ICD10_O2)) %>%
+  mutate(SITE_ICD10_O2=ifelse(str_detect(SITE_ICD10_O2,"C55"),"C55", SITE_ICD10_O2)) %>% 
+  select(-(IMD2004:IMD2015))
+
+ncras_cohort<-deprivation_table%>% 
+  distinct(PSEUDO_PAT,.keep_all=T) %>% 
+  merge(ncras_cohort, by = "PSEUDO_PAT")
+
+
+
+ncras_cohort<-ncras_cohort %>%
+  rename(IMD2015_1=IMD2015_1.x) %>% 
+   select(PSEUDO_PAT,AGE,AGE2, SEX, ETHNICITYNAME, VITALSTATUSDATE, SITE_ICD10_O2, STAGE_BEST_CLEAN, IMD2015_1, SACT) %>% 
+  distinct(PSEUDO_PAT,.keep_all=T)
+
+tableone<-rbind(sact_cohort,ncras_cohort) %>% 
+  distinct(PSEUDO_PAT,.keep_all=T) %>% 
+  select(2:10,-VITALSTATUSDATE, -PSEUDO_PAT) %>% 
+  ungroup() %>% 
+  select(-PSEUDO_PAT) %>% 
+  tbl_summary(by="SACT") %>% 
+  add_overall() %>% 
+  add_p()
+
+
+
+tableone %>%
+  as_gt() %>% 
+  gt::gtsave("tableone_comparing_NCRD_SACT.docx")
+```
+
+Final tables for all studies:
+```{r}
+#mergedtable %>% write_csv("gynae_sact_cohort_25NOV24.csv")
+#ncras_cohort %>%  write_csv("ncras_cohort_25NOV24.csv")
+```
+
+```{r}
+sact_cohort<-read_csv(
+  "gynae_sact_cohort_25NOV24.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+
+ncrd_cohort<-read_csv(
+  "ncras_cohort_25NOV24.csv",
+  col_names = TRUE,
+  col_types = cols(.default = col_character()),
+  col_select = NULL)
+
+```
+
+
+
+```{r}
+sact_cohort %>% 
+  ungroup() %>% 
+  skimr::skim() %>% 
+  write_csv("linked_sact_cohort_skimr.csv")
+```
+
+```{r}
+ncrd_cohort %>% 
+  ungroup() %>% 
+  skimr::skim() %>% 
+  write_csv("ncras_cohort_skimr.csv")
+```
+
+Data descriptives of all datasets:
+```{r}
+sact_cohort<-sact_cohort %>% 
+  mutate(`Treatment date`=as.Date(ADMINISTRATION_DATE)) %>% 
+  mutate(AGE=as.numeric(AGE)) %>% 
+  mutate(BMI=as.numeric(BMI)) %>% 
+  distinct(PSEUDO_PAT,.keep_all=T)
+
+sact_cohort$datemonth<-format(sact_cohort$`Treatment date`, "%Y")
+```
+
+
+```{r}
+ggplot(data=sact_cohort, aes(x=datemonth))+geom_bar(fill="darkgreen", width=0.5)+theme(ylab=FALSE)+labs(title="Treatment date distribution (SACT dataset)", bins =30)+theme(plot.title=element_text(hjust=0.5))+ylab(" ")+xlab("Year")+scale_y_continuous(breaks=pretty_breaks())+ theme(axis.text.x=element_text(angle=90))
+
+sact_cohort<-sact_cohort %>% 
+  mutate(AGE=as.numeric(AGE))
+
+ggplot(data=sact_cohort, aes(x=AGE))+geom_bar(fill="darkgreen", width=0.8)+theme(ylab=FALSE)+labs(title="Age distribution (SACT dataset)")+theme(plot.title=element_text(hjust=0.5))+ylab("Number of patients")+xlab("Age (years")+scale_y_continuous(breaks=pretty_breaks())+ theme(axis.text.x=element_text(angle=90))+scale_x_continuous(limits=c(18,100))
+
+
+
+ggplot(data=NCRD, aes(x=AGE))+geom_bar(fill="darkgreen", width=0.8)+theme(ylab=FALSE)+labs(title="Age distribution (NCRD dataset)")+theme(plot.title=element_text(hjust=0.5))+ylab("Number of patients")+xlab("Age (years")+scale_y_continuous(breaks=pretty_breaks())+ theme(axis.text.x=element_text(angle=90))+scale_x_continuous(limits=c(18,100))
+
+gghistogram(sact_cohort$BMI,y="count", ylab="Number of patients",xlab="Body mass index", width=0.8, fill="darkgreen", title = "Body mass index distribution (SACT)", bins =150,add="median") +theme(plot.title=element_text(hjust=0.5))
+
+
+ggplot(data=sact_cohort, aes(x=IMD2015_1))+geom_bar(fill="darkgreen", width=0.5)+theme(ylab=FALSE)+labs(title="Index of multiple deprivation distribution (SACT dataset)")+theme(plot.title=element_text(hjust=0.4))+ylab("Number of patients")+xlab("Age (years")+scale_y_continuous(breaks=pretty_breaks())
+
+
+ggplot(data=sact_cohort, aes(x=STAGE_BEST_CLEAN))+geom_bar(fill="darkgreen", width=0.5)+theme(ylab=FALSE)+labs(title="FIGO staging (SACT dataset)")+theme(plot.title=element_text(hjust=0.4))+ylab("Number of patients")+xlab("Age (years")+scale_y_continuous(breaks=pretty_breaks())
+
+NCRD %>% 
+  count(AGE)
+```
+
+Check NCRAS diagnosis dates and plot over time. This shows the spread of data.
+```{r}
+NCRAS_diagnoses<-tumour_table %>% 
+  mutate(DIAGNOSISDATEBEST=epiyear(dmy(DIAGNOSISDATEBEST)))
+
+hist(NCRAS_diagnoses$DIAGNOSISDATEBEST)
+
+#Plot all NCRAS diagnoses by year
+NCRAS_all_diagnoses_2012_2022<-gghistogram(NCRAS_diagnoses$DIAGNOSISDATEBEST,y="count", ylab=FALSE, xlim=c(1980,2022), fill="darkgreen", xlab="Year", bins =40, title = "Cancer diagnoses by year")+theme(plot.title=element_text(hjust=0.5))
+NCRAS_all_diagnoses_2012_2022<-gghistogram(NCRAS_diagnoses$DIAGNOSISDATEBEST,y="count", ylab=FALSE, xlim=c(2000,2022), fill="darkgreen", xlab="Year", bins =80, title = "Cancer diagnoses by year")+theme(plot.title=element_text(hjust=0.5))
+```
